@@ -2,3 +2,4 @@
 create database auth;
 create database orders;
 create database payments;
+create database receipts;

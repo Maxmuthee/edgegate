@@ -33,6 +33,7 @@ services:
       AUTH_URL: http://auth:8081
       ORDER_URL: http://order:8082
       PAYMENT_URL: http://payment:8083
+      RECEIPT_URL: http://receipt:8084
       REDIS_ADDR: redis:6379
       CACHE_ENABLED: ${CACHE_ENABLED:-true}
       COLLAPSE_ENABLED: ${COLLAPSE_ENABLED:-true}
@@ -47,6 +48,7 @@ services:
       auth: { condition: service_healthy }
       order: { condition: service_healthy }
       payment: { condition: service_healthy }
+      receipt: { condition: service_healthy }
 
   # the NestJS backend-for-frontend; it reaches orderflow only through the gateway
   bff:
@@ -93,6 +95,22 @@ services:
       kafka: { condition: service_started }
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:8083/actuator/health/readiness || exit 1"]
+      <<: *health
+
+  # orderflow's .NET service, built from a subfolder of the same repo
+  receipt:
+    build: https://github.com/Maxmuthee/orderflow.git#main:receipt-service
+    image: orderflow/receipt-service
+    environment:
+      ConnectionStrings__Receipts: Host=postgres;Database=receipts;Username=orderflow;Password=orderflow
+      Kafka__BootstrapServers: kafka:9092
+      Auth__JwksUri: http://auth:8081/.well-known/jwks.json
+    depends_on:
+      postgres: { condition: service_healthy }
+      kafka: { condition: service_started }
+    healthcheck:
+      # the ASP.NET image has no curl or wget; bash can speak HTTP over /dev/tcp
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/localhost/8084 && printf 'GET /health HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q Healthy <&3"]
       <<: *health
 
   postgres:
