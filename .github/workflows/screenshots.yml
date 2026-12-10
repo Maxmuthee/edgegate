@@ -1,0 +1,82 @@
+# Takes the README screenshots on a fresh runner: the real stack, a real xterm on Xvfb,
+# headless Chromium for Grafana. Run with:  gh workflow run screenshots.yml
+# then:  gh run download --name screenshots --dir docs/screenshots
+name: screenshots
+
+on:
+  workflow_dispatch:
+
+jobs:
+  compose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: grafana/setup-k6-action@v1
+      - name: Tools for terminal and browser shots
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq xvfb xterm x11-apps imagemagick fonts-dejavu-core jq
+          pip install -q pillow playwright
+          python3 -m playwright install --with-deps chromium
+          (cd bff && npm ci)
+      - name: Start the stack
+        run: docker compose up -d --build --wait
+      - name: Take screenshots
+        run: |
+          Xvfb :99 -screen 0 1920x1200x24 &
+          sleep 2
+          DISPLAY=:99 ./scripts/screenshots/take.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: screenshots
+          path: docs/screenshots/
+      - if: failure()
+        run: docker compose logs --no-color | tail -200
+
+  kind:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: Maxmuthee/orderflow
+          path: orderflow
+      - name: Build images
+        run: |
+          docker build -t edgegate:dev .
+          for svc in auth-service order-service payment-service; do
+            docker build --build-arg SERVICE=$svc -t orderflow/$svc:dev orderflow &
+          done
+          wait
+      - uses: helm/kind-action@v1
+        with:
+          cluster_name: edgegate
+          config: k8s/kind.yaml
+      - name: Deploy
+        run: |
+          for img in edgegate:dev orderflow/auth-service:dev orderflow/order-service:dev orderflow/payment-service:dev; do
+            kind load docker-image "$img" --name edgegate
+          done
+          kubectl apply -k k8s
+          kubectl -n orderflow wait --for=condition=available deployment --all --timeout=600s
+      - name: Take the Kubernetes screenshot
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq xvfb xterm x11-apps imagemagick fonts-dejavu-core jq
+          pip install -q pillow
+          Xvfb :99 -screen 0 1920x1200x24 &
+          sleep 2
+          mkdir -p docs/screenshots
+          DISPLAY=:99 python3 scripts/screenshots/term.py docs/screenshots/08-kind.png \
+            scripts/screenshots/08-kind.cmds --prompt-dir edgegate --cols 112 --rows 34
+      - uses: actions/upload-artifact@v7
+        with:
+          name: screenshots-kind
+          path: docs/screenshots/
