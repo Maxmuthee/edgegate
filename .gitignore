@@ -2,4 +2,4 @@
 /bin/
 *.out
 .env
-loadtest/results/*.json
+loadtest/results/

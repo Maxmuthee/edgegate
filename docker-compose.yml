@@ -40,6 +40,8 @@ services:
       USER_PER_SECOND: ${USER_PER_SECOND:-20}
       ANON_BURST: ${ANON_BURST:-30}
       ANON_PER_SECOND: ${ANON_PER_SECOND:-10}
+      LOGIN_BURST: ${LOGIN_BURST:-5}
+      LOGIN_PER_SECOND: ${LOGIN_PER_SECOND:-0.2}
     depends_on:
       redis: { condition: service_healthy }
       auth: { condition: service_healthy }
