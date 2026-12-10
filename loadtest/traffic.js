@@ -10,6 +10,7 @@ const BASE = __ENV.BASE_URL || 'http://localhost:8080';
 const DURATION = __ENV.DURATION || '3m';
 
 export const options = {
+  setupTimeout: '5m',
   scenarios: {
     browse: { executor: 'constant-arrival-rate', rate: 200, timeUnit: '1s', duration: DURATION,
       preAllocatedVUs: 50, exec: 'browse' },
@@ -19,17 +20,27 @@ export const options = {
   },
 };
 
-export function setup() {
-  const tokens = [];
-  for (let i = 0; i < 3; i++) {
-    const email = `shopper${i}.${Date.now()}@example.co.ke`;
-    const body = JSON.stringify({ email, password: 'Load-test-2026', fullName: `Shopper ${i}` });
-    const params = { headers: { 'Content-Type': 'application/json' } };
-    http.post(`${BASE}/api/auth/register`, body, params);
+// Sign-up and login are rate limited per IP (that is the point), and k6 is one IP, so wait
+// out any 429 instead of carrying on with no token. Failing here beats a dashboard full of 401s.
+function signIn(i) {
+  const email = `shopper${i}@example.co.ke`;
+  const params = { headers: { 'Content-Type': 'application/json' } };
+  for (let attempt = 0; attempt < 12; attempt++) {
+    const reg = http.post(`${BASE}/api/auth/register`,
+      JSON.stringify({ email, password: 'Load-test-2026', fullName: `Shopper ${i}` }), params);
+    if (reg.status === 429) {
+      sleep(Number(reg.headers['Retry-After'] || 5));
+      continue;
+    }
     const res = http.post(`${BASE}/api/auth/login`, JSON.stringify({ email, password: 'Load-test-2026' }), params);
-    tokens.push(res.json('accessToken'));
+    if (res.status === 200) return res.json('accessToken');
+    sleep(Number(res.headers['Retry-After'] || 5));
   }
-  return { tokens };
+  throw new Error(`shopper ${i} could not sign in`);
+}
+
+export function setup() {
+  return { tokens: [0, 1, 2].map(signIn) };
 }
 
 export function browse() {
