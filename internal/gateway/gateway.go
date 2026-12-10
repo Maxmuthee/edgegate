@@ -10,10 +10,12 @@ import (
 	"net/http/httputil"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Maxmuthee/edgegate/internal/auth"
 	"github.com/Maxmuthee/edgegate/internal/cache"
 	"github.com/Maxmuthee/edgegate/internal/config"
+	"github.com/Maxmuthee/edgegate/internal/metrics"
 	"github.com/Maxmuthee/edgegate/internal/proxy"
 	"github.com/Maxmuthee/edgegate/internal/ratelimit"
 	"golang.org/x/sync/singleflight"
@@ -31,7 +33,9 @@ type Options struct {
 	Cache *cache.Store
 	// Collapse shares one upstream call between identical concurrent GETs on cacheable routes.
 	Collapse bool
-	Log      *slog.Logger
+	// Metrics may be nil in tests.
+	Metrics *metrics.Metrics
+	Log     *slog.Logger
 }
 
 type Gateway struct {
@@ -41,6 +45,9 @@ type Gateway struct {
 }
 
 func New(opts Options) *Gateway {
+	if opts.Metrics == nil {
+		opts.Metrics = metrics.New()
+	}
 	g := &Gateway{Options: opts, proxies: map[string]*httputil.ReverseProxy{}}
 	transport := proxy.NewTransport()
 	for _, r := range opts.Routes {
@@ -55,12 +62,21 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte("ok"))
 		return
 	}
+	start := time.Now()
+	sw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
 	route := proxy.Match(g.Routes, r.URL.Path)
-	if route == nil {
-		Problem(w, http.StatusNotFound, "No route for "+r.URL.Path)
-		return
+	name := "none"
+	if route != nil {
+		name = route.Name
+		g.serve(sw, r, route)
+	} else {
+		Problem(sw, http.StatusNotFound, "No route for "+r.URL.Path)
 	}
+	g.Metrics.Requests.WithLabelValues(name, r.Method, strconv.Itoa(sw.status)).Inc()
+	g.Metrics.Duration.WithLabelValues(name).Observe(time.Since(start).Seconds())
+}
 
+func (g *Gateway) serve(w http.ResponseWriter, r *http.Request, route *proxy.Route) {
 	claims, err := g.Verifier.Verify(r.Header.Get("Authorization"))
 	switch {
 	case err == nil:
@@ -84,6 +100,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("RateLimit-Remaining", strconv.Itoa(d.Remaining))
 		}
 		if !d.Allowed {
+			g.Metrics.Limited.WithLabelValues(strings.SplitN(key, ":", 2)[0]).Inc()
 			w.Header().Set("Retry-After", strconv.Itoa(d.RetryAfterSeconds()))
 			Problem(w, http.StatusTooManyRequests, "Rate limit exceeded; retry after "+
 				strconv.Itoa(d.RetryAfterSeconds())+" s")
@@ -95,7 +112,26 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		g.serveCacheable(w, r, route)
 		return
 	}
+	g.Metrics.Upstream.WithLabelValues(route.Name).Inc()
 	g.proxies[route.Name].ServeHTTP(w, r)
+}
+
+// statusWriter remembers the status code for the metrics.
+type statusWriter struct {
+	http.ResponseWriter
+	status int
+}
+
+func (s *statusWriter) WriteHeader(code int) {
+	s.status = code
+	s.ResponseWriter.WriteHeader(code)
+}
+
+// Flush lets streamed responses through the wrapper.
+func (s *statusWriter) Flush() {
+	if f, ok := s.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
 }
 
 // bucketFor picks whose bucket a request draws from. Login is limited per IP whoever is

@@ -18,9 +18,11 @@ func (g *Gateway) serveCacheable(w http.ResponseWriter, r *http.Request, route *
 	key := r.URL.RequestURI()
 	if g.Cache != nil && r.Header.Get("Cache-Control") != "no-cache" {
 		if e := g.Cache.Get(r.Context(), key); e != nil {
+			g.Metrics.Cache.WithLabelValues("hit").Inc()
 			writeEntry(w, e, "HIT")
 			return
 		}
+		g.Metrics.Cache.WithLabelValues("miss").Inc()
 	}
 	if !g.Collapse {
 		writeEntry(w, g.fetch(r, route, key), "MISS")
@@ -31,6 +33,7 @@ func (g *Gateway) serveCacheable(w http.ResponseWriter, r *http.Request, route *
 	})
 	if shared {
 		w.Header().Set("X-Collapsed", "true")
+		g.Metrics.Collapsed.Inc()
 	}
 	writeEntry(w, v.(*cache.Entry), "MISS")
 }
@@ -40,6 +43,7 @@ func (g *Gateway) serveCacheable(w http.ResponseWriter, r *http.Request, route *
 func (g *Gateway) fetch(r *http.Request, route *proxy.Route, key string) *cache.Entry {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 15*time.Second)
 	defer cancel()
+	g.Metrics.Upstream.WithLabelValues(route.Name).Inc()
 	rec := &recorder{header: http.Header{}, status: http.StatusOK}
 	g.proxies[route.Name].ServeHTTP(rec, r.Clone(ctx))
 	e := &cache.Entry{Status: rec.status, ContentType: rec.header.Get("Content-Type"), Body: rec.body.String(),

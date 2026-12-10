@@ -18,10 +18,12 @@ import (
 	"github.com/Maxmuthee/edgegate/internal/auth/authtest"
 	"github.com/Maxmuthee/edgegate/internal/cache"
 	"github.com/Maxmuthee/edgegate/internal/config"
+	"github.com/Maxmuthee/edgegate/internal/metrics"
 	"github.com/Maxmuthee/edgegate/internal/proxy"
 	"github.com/Maxmuthee/edgegate/internal/ratelimit"
 	"github.com/alicebob/miniredis/v2"
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -144,8 +146,9 @@ func TestPublicGetsAreCached(t *testing.T) {
 	b, _ := url.Parse(backend.URL)
 	mr := miniredis.RunT(t)
 	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	gwMetrics := metrics.New()
 	gw := httptest.NewServer(New(Options{Routes: proxy.Table(b, b, b), Verifier: testVerifier(),
-		Cache: cache.NewStore(rdb, 10*time.Second), Log: slog.New(slog.DiscardHandler)}))
+		Cache: cache.NewStore(rdb, 10*time.Second), Metrics: gwMetrics, Log: slog.New(slog.DiscardHandler)}))
 	defer gw.Close()
 
 	first, h1 := getWithHeaders(t, gw.URL+"/api/products?page=0")
@@ -163,6 +166,9 @@ func TestPublicGetsAreCached(t *testing.T) {
 	getWithHeaders(t, gw.URL+"/api/products?page=9")
 	if calls != 4 {
 		t.Errorf("errors must not be cached: %d upstream calls, want 4", calls)
+	}
+	if got := testutil.ToFloat64(gwMetrics.Cache.WithLabelValues("hit")); got != 1 {
+		t.Errorf("cache hits metric = %v, want 1", got)
 	}
 	// orders are private: never cached
 	getWithHeaders(t, gw.URL+"/api/orders")

@@ -15,8 +15,10 @@ import (
 	"github.com/Maxmuthee/edgegate/internal/cache"
 	"github.com/Maxmuthee/edgegate/internal/config"
 	"github.com/Maxmuthee/edgegate/internal/gateway"
+	"github.com/Maxmuthee/edgegate/internal/metrics"
 	"github.com/Maxmuthee/edgegate/internal/proxy"
 	"github.com/Maxmuthee/edgegate/internal/ratelimit"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -44,6 +46,7 @@ func main() {
 	if cfg.CacheEnabled {
 		store = cache.NewStore(rdb, cfg.CacheTTL)
 	}
+	m := metrics.New()
 	gw := gateway.New(gateway.Options{
 		Routes:    proxy.Table(cfg.AuthURL, cfg.OrderURL, cfg.PaymentURL),
 		Verifier:  verifier,
@@ -53,6 +56,7 @@ func main() {
 		LoginRate: cfg.LoginRate,
 		Cache:     store,
 		Collapse:  cfg.Collapse,
+		Metrics:   m,
 		Log:       log,
 	})
 	srv := &http.Server{
@@ -67,6 +71,16 @@ func main() {
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Error("server failed", "err", err)
 			os.Exit(1)
+		}
+	}()
+
+	// metrics on their own port, so they are never exposed through the public listener
+	go func() {
+		mux := http.NewServeMux()
+		mux.Handle("/metrics", promhttp.HandlerFor(m.Registry, promhttp.HandlerOpts{}))
+		log.Info("metrics listening", "addr", cfg.MetricsAddr)
+		if err := http.ListenAndServe(cfg.MetricsAddr, mux); err != nil {
+			log.Error("metrics server failed", "err", err)
 		}
 	}()
 

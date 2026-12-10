@@ -10,7 +10,8 @@ import (
 )
 
 type Config struct {
-	ListenAddr string
+	ListenAddr  string
+	MetricsAddr string
 
 	AuthURL    *url.URL
 	OrderURL   *url.URL
@@ -41,6 +42,7 @@ func Load() (Config, error) {
 	var c Config
 	var err error
 	c.ListenAddr = env("LISTEN_ADDR", ":8080")
+	c.MetricsAddr = env("METRICS_ADDR", ":9091")
 	if c.AuthURL, err = parseURL("AUTH_URL", "http://localhost:8081"); err != nil {
 		return c, err
 	}
