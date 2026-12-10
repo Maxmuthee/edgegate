@@ -20,7 +20,7 @@ type Claims struct {
 	jwt.RegisteredClaims
 }
 
-func (c *Claims) IsAdmin() bool { return slices.Contains(c.Roles, "ADMIN") }
+func (c *Claims) IsAdmin() bool { return c != nil && slices.Contains(c.Roles, "ADMIN") }
 
 type Verifier struct {
 	keys   jwt.Keyfunc

@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Maxmuthee/edgegate/internal/auth"
 	"github.com/Maxmuthee/edgegate/internal/config"
 	"github.com/Maxmuthee/edgegate/internal/gateway"
 	"github.com/Maxmuthee/edgegate/internal/proxy"
@@ -24,7 +25,15 @@ func main() {
 		os.Exit(1)
 	}
 
-	gw := gateway.New(proxy.Table(cfg.AuthURL, cfg.OrderURL, cfg.PaymentURL), log)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	verifier, err := auth.NewJWKSVerifier(ctx, cfg.JWKSURL, cfg.JWTIssuer)
+	if err != nil {
+		log.Error("jwks", "err", err)
+		os.Exit(1)
+	}
+	gw := gateway.New(proxy.Table(cfg.AuthURL, cfg.OrderURL, cfg.PaymentURL), verifier, log)
 	srv := &http.Server{
 		Addr:              cfg.ListenAddr,
 		Handler:           gw,
@@ -32,8 +41,6 @@ func main() {
 		IdleTimeout:       120 * time.Second,
 	}
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 	go func() {
 		log.Info("edgegate listening", "addr", cfg.ListenAddr)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
