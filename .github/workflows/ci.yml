@@ -20,6 +20,22 @@ jobs:
       - run: go test -race -count=1 ./...
       - run: docker build -t edgegate .
 
+  bff:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: bff
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: bff/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: docker build -t edgegate-bff .
+
   # deploys the manifests in k8s/ to a real kind cluster and runs the smoke test through it
   kind:
     runs-on: ubuntu-latest
