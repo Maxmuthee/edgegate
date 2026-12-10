@@ -21,7 +21,7 @@ One `docker compose up` builds orderflow straight from its GitHub repo and start
 layer, Prometheus and Grafana. Only the gateway is published: the services behind it can't be reached directly.
 `./scripts/smoke.sh` checks the main paths through it.
 
-![docker compose ps with ten services, then the smoke test: five checks pass](docs/screenshots/02-smoke.png)
+![docker compose ps with eleven services, then the smoke test: six checks pass](docs/screenshots/02-smoke.png)
 
 ### 2. No token, no entry
 
@@ -67,15 +67,16 @@ empty, then `429` with `Retry-After`.
 ### 6. One call per screen (NestJS)
 
 A phone on a slow network pays for every round trip. The BFF (backend for frontend, in [`bff/`](bff)) builds each
-screen in one call: it asks orderflow for the order, its payment and its messages at the same time, through the
-gateway, and returns exactly what the order page shows.
+screen in one call: it asks orderflow for the order, its payment, its receipt and its messages at the same time,
+through the gateway, and returns exactly what the order page shows. That one call reaches three services in two
+languages (the receipt comes from orderflow's C# service).
 
-![The storefront call and the order page call, merged from two services](docs/screenshots/07-bff.png)
+![The storefront call and the order page call, merged from three services](docs/screenshots/07-bff.png)
 
 ### 7. On Kubernetes
 
 [`k8s/`](k8s) runs the gateway as two replicas (sharing one Redis, so the rate limit holds across both) with
-health probes, a disruption budget and an autoscaler, plus orderflow and its databases. CI deploys it to a real
+health probes, a disruption budget and an autoscaler, plus orderflow (all four services) and its databases. CI deploys it to a real
 kind cluster on every push and runs the smoke test through it.
 
 ![kubectl: deployments ready, two edgegate pods, HPA and PDB, then the smoke test passing](docs/screenshots/08-kind.png)
@@ -85,7 +86,7 @@ kind cluster on every push and runs the smoke test through it.
 ```
              ┌───────────────────────────── edgegate (Go) ─────────────────────────────┐
  client ───► │ route ─► verify JWT ─► rate limit ─► cache? ─► collapse ─► reverse proxy │ ───► orderflow
-             │ (prefix)  (JWKS)      (Redis Lua)   (Redis)  (singleflight)  (keep-alive)│      auth · orders · payments
+             │ (prefix)  (JWKS)      (Redis Lua)   (Redis)  (singleflight)  (keep-alive)│      auth · orders · payments · receipts
              └──────────────────────────────┬──────────────────────────────────────────┘
  NestJS BFF ─► edgegate                     └── /metrics (:9091) ─► Prometheus ─► Grafana
 ```
@@ -105,7 +106,7 @@ Needs Docker; Go 1.26 and Node 24 for working on the code; k6 for the load tests
 
 ```bash
 docker compose up -d --build --wait   # orderflow, gateway (:8080), BFF (:4000), Prometheus (:9090), Grafana (:3000)
-./scripts/smoke.sh                    # five checks through the gateway
+./scripts/smoke.sh                    # six checks through the gateway
 ./loadtest/compare.sh                 # the three-mode comparison (RATE=1000 DURATION=30s)
 ```
 
@@ -113,7 +114,7 @@ On kind:
 
 ```bash
 kind create cluster --name edgegate --config k8s/kind.yaml
-docker build -t edgegate:dev .                       # plus orderflow's three images, tagged orderflow/<service>:dev
+docker build -t edgegate:dev .                       # plus orderflow's four images, tagged orderflow/<service>:dev
 kind load docker-image edgegate:dev --name edgegate  # and the orderflow images
 kubectl apply -k k8s
 ```
