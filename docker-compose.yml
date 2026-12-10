@@ -1,5 +1,6 @@
 # edgegate in front of the full orderflow backend:  docker compose up -d --build --wait
 #   gateway     http://localhost:8080   (the only way in to the services)
+#   bff         http://localhost:4000   (/bff/storefront, /bff/orders/{id})
 #   prometheus  http://localhost:9090
 #   grafana     http://localhost:3000   (dashboard "edgegate", no login)
 # orderflow's services are built straight from github.com/Maxmuthee/orderflow.
@@ -44,6 +45,16 @@ services:
       auth: { condition: service_healthy }
       order: { condition: service_healthy }
       payment: { condition: service_healthy }
+
+  # the NestJS backend-for-frontend; it reaches orderflow only through the gateway
+  bff:
+    build: ./bff
+    image: edgegate-bff
+    ports: ["4000:4000"]
+    environment:
+      GATEWAY_URL: http://edgegate:8080
+    depends_on:
+      edgegate: { condition: service_started }
 
   auth:
     build: { context: *orderflow-repo, args: { SERVICE: auth-service } }
