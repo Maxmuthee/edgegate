@@ -1,1 +1,1 @@
-RATE=400 DURATION=30s ./loadtest/compare.sh
+RATE=1000 DURATION=30s ./loadtest/compare.sh

@@ -26,6 +26,7 @@ jobs:
           pip install -q pillow playwright
           python3 -m playwright install --with-deps chromium
           (cd bff && npm ci)
+          go mod download   # so the test shot shows test output, not downloads
       - name: Start the stack
         run: docker compose up -d --build --wait
       - name: Take screenshots

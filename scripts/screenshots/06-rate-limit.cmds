@@ -1,4 +1,6 @@
 seq 150 | xargs -P 50 -I{} curl -s -o /dev/null -w '%{http_code}\n' \
   localhost:8080/api/orders -H "Authorization: Bearer $TOKEN" | sort | uniq -c
 
+for i in $(seq 80); do curl -s -o /dev/null localhost:8080/api/orders -H "Authorization: Bearer $TOKEN" & done; wait
+
 curl -s -D - localhost:8080/api/orders -H "Authorization: Bearer $TOKEN" | tr -d '\r' | grep -iE '^HTTP|^ratelimit|^retry-after|detail'
