@@ -39,9 +39,9 @@ export function browse() {
 
 export function shop(data) {
   const token = data.tokens[__VU % data.tokens.length];
-  // about 25 requests a second each: above the 20/s refill, so some get 429
+  // about 30 requests a second each: above the 20/s refill, so some get 429
   http.get(`${BASE}/api/orders?limit=5`, { headers: { Authorization: `Bearer ${token}` } });
-  sleep(0.04);
+  sleep(0.03);
 }
 
 export function probe() {
