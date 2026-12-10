@@ -76,7 +76,7 @@ jobs:
           sleep 2
           mkdir -p docs/screenshots
           DISPLAY=:99 python3 scripts/screenshots/term.py docs/screenshots/08-kind.png \
-            scripts/screenshots/08-kind.cmds --prompt-dir edgegate --cols 112 --rows 34
+            scripts/screenshots/08-kind.cmds --prompt-dir edgegate --cols 132 --rows 48
       - uses: actions/upload-artifact@v7
         with:
           name: screenshots-kind

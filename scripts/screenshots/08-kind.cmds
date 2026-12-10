@@ -1,6 +1,6 @@
 kubectl -n orderflow get deployments
 
-kubectl -n orderflow get pods -l app=edgegate -o wide
+kubectl -n orderflow get pods -l app=edgegate
 
 kubectl -n orderflow get hpa,pdb
 
