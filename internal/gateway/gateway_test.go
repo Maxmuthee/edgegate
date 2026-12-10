@@ -3,6 +3,7 @@ package gateway
 import (
 	"crypto/rand"
 	"crypto/rsa"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -13,8 +14,12 @@ import (
 
 	"github.com/Maxmuthee/edgegate/internal/auth"
 	"github.com/Maxmuthee/edgegate/internal/auth/authtest"
+	"github.com/Maxmuthee/edgegate/internal/config"
 	"github.com/Maxmuthee/edgegate/internal/proxy"
+	"github.com/Maxmuthee/edgegate/internal/ratelimit"
+	"github.com/alicebob/miniredis/v2"
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/redis/go-redis/v9"
 )
 
 var key, _ = rsa.GenerateKey(rand.Reader, 2048)
@@ -35,7 +40,7 @@ func TestForwardsToTheRightServiceAndHandlesFailures(t *testing.T) {
 	defer orders.Close()
 	down, _ := url.Parse("http://127.0.0.1:1") // nothing listens here
 	o, _ := url.Parse(orders.URL)
-	gw := httptest.NewServer(New(proxy.Table(down, o, down), testVerifier(), slog.New(slog.DiscardHandler)))
+	gw := httptest.NewServer(New(Options{Routes: proxy.Table(down, o, down), Verifier: testVerifier(), Log: slog.New(slog.DiscardHandler)}))
 	defer gw.Close()
 
 	body, status := get(t, gw.URL+"/api/products?page=2", "")
@@ -55,7 +60,7 @@ func TestTokensAreCheckedAtTheEdge(t *testing.T) {
 	orders := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hits++ }))
 	defer orders.Close()
 	o, _ := url.Parse(orders.URL)
-	gw := httptest.NewServer(New(proxy.Table(o, o, o), testVerifier(), slog.New(slog.DiscardHandler)))
+	gw := httptest.NewServer(New(Options{Routes: proxy.Table(o, o, o), Verifier: testVerifier(), Log: slog.New(slog.DiscardHandler)}))
 	defer gw.Close()
 
 	cases := []struct {
@@ -76,6 +81,49 @@ func TestTokensAreCheckedAtTheEdge(t *testing.T) {
 	}
 	if hits != 3 {
 		t.Errorf("rejected requests reached the backend: %d hits, want 3", hits)
+	}
+}
+
+func TestRateLimitsPickTheRightBucket(t *testing.T) {
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	defer backend.Close()
+	b, _ := url.Parse(backend.URL)
+	mr := miniredis.RunT(t)
+	gw := httptest.NewServer(New(Options{
+		Routes: proxy.Table(b, b, b), Verifier: testVerifier(), Log: slog.New(slog.DiscardHandler),
+		Limiter:   ratelimit.New(redis.NewClient(&redis.Options{Addr: mr.Addr()}), slog.New(slog.DiscardHandler)),
+		UserRate:  config.Rate{Burst: 3, PerSecond: 0.001},
+		AnonRate:  config.Rate{Burst: 2, PerSecond: 0.001},
+		LoginRate: config.Rate{Burst: 1, PerSecond: 0.001},
+	}))
+	defer gw.Close()
+	amina, otieno := "Bearer "+token(t, "amina", "CUSTOMER"), "Bearer "+token(t, "otieno", "CUSTOMER")
+
+	statuses := func(n int, path, authz string) []int {
+		var out []int
+		for i := 0; i < n; i++ {
+			_, s := get(t, gw.URL+path, authz)
+			out = append(out, s)
+		}
+		return out
+	}
+	if got := statuses(4, "/api/orders", amina); fmt.Sprint(got) != "[200 200 200 429]" {
+		t.Errorf("amina: %v", got)
+	}
+	// Otieno shares the IP but not the bucket
+	if got := statuses(1, "/api/orders", otieno); got[0] != 200 {
+		t.Errorf("otieno: %v", got)
+	}
+	if got := statuses(3, "/api/products", ""); fmt.Sprint(got) != "[200 200 429]" {
+		t.Errorf("anonymous: %v", got)
+	}
+
+	req, _ := http.NewRequest(http.MethodPost, gw.URL+"/api/auth/login", nil)
+	res1, _ := http.DefaultClient.Do(req)
+	req, _ = http.NewRequest(http.MethodPost, gw.URL+"/api/auth/login", nil)
+	res2, _ := http.DefaultClient.Do(req)
+	if res1.StatusCode != 200 || res2.StatusCode != 429 || res2.Header.Get("Retry-After") == "" {
+		t.Errorf("login: %d then %d (Retry-After %q)", res1.StatusCode, res2.StatusCode, res2.Header.Get("Retry-After"))
 	}
 }
 

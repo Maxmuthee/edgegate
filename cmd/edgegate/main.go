@@ -15,6 +15,8 @@ import (
 	"github.com/Maxmuthee/edgegate/internal/config"
 	"github.com/Maxmuthee/edgegate/internal/gateway"
 	"github.com/Maxmuthee/edgegate/internal/proxy"
+	"github.com/Maxmuthee/edgegate/internal/ratelimit"
+	"github.com/redis/go-redis/v9"
 )
 
 func main() {
@@ -33,7 +35,19 @@ func main() {
 		log.Error("jwks", "err", err)
 		os.Exit(1)
 	}
-	gw := gateway.New(proxy.Table(cfg.AuthURL, cfg.OrderURL, cfg.PaymentURL), verifier, log)
+	rdb := redis.NewClient(&redis.Options{Addr: cfg.RedisAddr, DialTimeout: time.Second,
+		ReadTimeout: 200 * time.Millisecond, WriteTimeout: 200 * time.Millisecond})
+	defer rdb.Close()
+
+	gw := gateway.New(gateway.Options{
+		Routes:    proxy.Table(cfg.AuthURL, cfg.OrderURL, cfg.PaymentURL),
+		Verifier:  verifier,
+		Limiter:   ratelimit.New(rdb, log),
+		UserRate:  cfg.UserRate,
+		AnonRate:  cfg.AnonRate,
+		LoginRate: cfg.LoginRate,
+		Log:       log,
+	})
 	srv := &http.Server{
 		Addr:              cfg.ListenAddr,
 		Handler:           gw,

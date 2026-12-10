@@ -5,25 +5,38 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httputil"
+	"strconv"
 	"strings"
 
 	"github.com/Maxmuthee/edgegate/internal/auth"
+	"github.com/Maxmuthee/edgegate/internal/config"
 	"github.com/Maxmuthee/edgegate/internal/proxy"
+	"github.com/Maxmuthee/edgegate/internal/ratelimit"
 )
 
-type Gateway struct {
-	routes   []proxy.Route
-	proxies  map[string]*httputil.ReverseProxy
-	verifier *auth.Verifier
-	log      *slog.Logger
+type Options struct {
+	Routes   []proxy.Route
+	Verifier *auth.Verifier
+	// Limiter may be nil to turn rate limiting off.
+	Limiter   *ratelimit.Limiter
+	UserRate  config.Rate
+	AnonRate  config.Rate
+	LoginRate config.Rate
+	Log       *slog.Logger
 }
 
-func New(routes []proxy.Route, verifier *auth.Verifier, log *slog.Logger) *Gateway {
-	g := &Gateway{routes: routes, proxies: map[string]*httputil.ReverseProxy{}, verifier: verifier, log: log}
+type Gateway struct {
+	Options
+	proxies map[string]*httputil.ReverseProxy
+}
+
+func New(opts Options) *Gateway {
+	g := &Gateway{Options: opts, proxies: map[string]*httputil.ReverseProxy{}}
 	transport := proxy.NewTransport()
-	for _, r := range routes {
+	for _, r := range opts.Routes {
 		g.proxies[r.Name] = proxy.ReverseProxy(r.Upstream, transport, g.upstreamError)
 	}
 	return g
@@ -35,13 +48,13 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte("ok"))
 		return
 	}
-	route := proxy.Match(g.routes, r.URL.Path)
+	route := proxy.Match(g.Routes, r.URL.Path)
 	if route == nil {
 		Problem(w, http.StatusNotFound, "No route for "+r.URL.Path)
 		return
 	}
 
-	claims, err := g.verifier.Verify(r.Header.Get("Authorization"))
+	claims, err := g.Verifier.Verify(r.Header.Get("Authorization"))
 	switch {
 	case err == nil:
 		r = r.WithContext(auth.WithClaims(r.Context(), claims))
@@ -56,14 +69,52 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if g.Limiter != nil {
+		key, rate := g.bucketFor(r, route, claims)
+		d := g.Limiter.Allow(r.Context(), key, rate)
+		w.Header().Set("RateLimit-Limit", strconv.Itoa(d.Limit))
+		if d.Remaining >= 0 {
+			w.Header().Set("RateLimit-Remaining", strconv.Itoa(d.Remaining))
+		}
+		if !d.Allowed {
+			w.Header().Set("Retry-After", strconv.Itoa(d.RetryAfterSeconds()))
+			Problem(w, http.StatusTooManyRequests, "Rate limit exceeded; retry after "+
+				strconv.Itoa(d.RetryAfterSeconds())+" s")
+			return
+		}
+	}
+
 	g.proxies[route.Name].ServeHTTP(w, r)
+}
+
+// bucketFor picks whose bucket a request draws from. Login is limited per IP whoever is
+// asking, signed-in callers per user id (a shared office IP is not one user), everyone
+// else per IP.
+func (g *Gateway) bucketFor(r *http.Request, route *proxy.Route, claims *auth.Claims) (string, config.Rate) {
+	switch {
+	case route.Login && r.Method == http.MethodPost:
+		return "login:" + clientIP(r), g.LoginRate
+	case claims != nil:
+		return "user:" + claims.Subject, g.UserRate
+	default:
+		return "ip:" + clientIP(r), g.AnonRate
+	}
+}
+
+// clientIP is the TCP peer: edgegate is the edge, so X-Forwarded-For from clients is not trusted.
+func clientIP(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
 }
 
 func (g *Gateway) upstreamError(w http.ResponseWriter, r *http.Request, err error) {
 	if errors.Is(err, http.ErrAbortHandler) || r.Context().Err() != nil {
 		return // client went away
 	}
-	g.log.Warn("upstream error", "path", r.URL.Path, "err", err)
+	g.Log.Warn("upstream error", "path", r.URL.Path, "err", err)
 	Problem(w, http.StatusBadGateway, "The service behind this route is not responding")
 }
 
