@@ -1,0 +1,11 @@
+global:
+  scrape_interval: 5s
+
+scrape_configs:
+  - job_name: edgegate
+    static_configs:
+      - targets: ["edgegate:9091"]
+  - job_name: orderflow
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["auth:8081", "order:8082", "payment:8083"]
