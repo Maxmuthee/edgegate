@@ -14,6 +14,7 @@ import (
 
 	"github.com/Maxmuthee/edgegate/internal/auth"
 	"github.com/Maxmuthee/edgegate/internal/auth/authtest"
+	"github.com/Maxmuthee/edgegate/internal/cache"
 	"github.com/Maxmuthee/edgegate/internal/config"
 	"github.com/Maxmuthee/edgegate/internal/proxy"
 	"github.com/Maxmuthee/edgegate/internal/ratelimit"
@@ -125,6 +126,58 @@ func TestRateLimitsPickTheRightBucket(t *testing.T) {
 	if res1.StatusCode != 200 || res2.StatusCode != 429 || res2.Header.Get("Retry-After") == "" {
 		t.Errorf("login: %d then %d (Retry-After %q)", res1.StatusCode, res2.StatusCode, res2.Header.Get("Retry-After"))
 	}
+}
+
+func TestPublicGetsAreCached(t *testing.T) {
+	calls := 0
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Query().Get("page") == "9" {
+			w.WriteHeader(http.StatusInternalServerError)
+		}
+		_, _ = fmt.Fprintf(w, `{"call":%d}`, calls)
+	}))
+	defer backend.Close()
+	b, _ := url.Parse(backend.URL)
+	mr := miniredis.RunT(t)
+	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	gw := httptest.NewServer(New(Options{Routes: proxy.Table(b, b, b), Verifier: testVerifier(),
+		Cache: cache.NewStore(rdb, 10*time.Second), Log: slog.New(slog.DiscardHandler)}))
+	defer gw.Close()
+
+	first, h1 := getWithHeaders(t, gw.URL+"/api/products?page=0")
+	second, h2 := getWithHeaders(t, gw.URL+"/api/products?page=0")
+	if first != `{"call":1}` || second != first || h1.Get("X-Cache") != "MISS" || h2.Get("X-Cache") != "HIT" {
+		t.Fatalf("%s %s, %s %s", first, h1.Get("X-Cache"), second, h2.Get("X-Cache"))
+	}
+	if h2.Get("Content-Type") != "application/json" {
+		t.Errorf("content type lost: %q", h2.Get("Content-Type"))
+	}
+	if other, _ := getWithHeaders(t, gw.URL+"/api/products?page=1"); other != `{"call":2}` {
+		t.Errorf("different query must be a different entry: %s", other)
+	}
+	getWithHeaders(t, gw.URL+"/api/products?page=9")
+	getWithHeaders(t, gw.URL+"/api/products?page=9")
+	if calls != 4 {
+		t.Errorf("errors must not be cached: %d upstream calls, want 4", calls)
+	}
+	// orders are private: never cached
+	getWithHeaders(t, gw.URL+"/api/orders")
+	if mr.Exists("cache:/api/orders") {
+		t.Error("private route was cached")
+	}
+}
+
+func getWithHeaders(t *testing.T, u string) (string, http.Header) {
+	t.Helper()
+	res, err := http.Get(u)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	b, _ := io.ReadAll(res.Body)
+	return string(b), res.Header
 }
 
 func get(t *testing.T, u, authorization string) (string, int) {

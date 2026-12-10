@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Maxmuthee/edgegate/internal/auth"
+	"github.com/Maxmuthee/edgegate/internal/cache"
 	"github.com/Maxmuthee/edgegate/internal/config"
 	"github.com/Maxmuthee/edgegate/internal/gateway"
 	"github.com/Maxmuthee/edgegate/internal/proxy"
@@ -39,6 +40,10 @@ func main() {
 		ReadTimeout: 200 * time.Millisecond, WriteTimeout: 200 * time.Millisecond})
 	defer rdb.Close()
 
+	var store *cache.Store
+	if cfg.CacheEnabled {
+		store = cache.NewStore(rdb, cfg.CacheTTL)
+	}
 	gw := gateway.New(gateway.Options{
 		Routes:    proxy.Table(cfg.AuthURL, cfg.OrderURL, cfg.PaymentURL),
 		Verifier:  verifier,
@@ -46,6 +51,7 @@ func main() {
 		UserRate:  cfg.UserRate,
 		AnonRate:  cfg.AnonRate,
 		LoginRate: cfg.LoginRate,
+		Cache:     store,
 		Log:       log,
 	})
 	srv := &http.Server{

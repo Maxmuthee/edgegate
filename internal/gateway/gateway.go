@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/Maxmuthee/edgegate/internal/auth"
+	"github.com/Maxmuthee/edgegate/internal/cache"
 	"github.com/Maxmuthee/edgegate/internal/config"
 	"github.com/Maxmuthee/edgegate/internal/proxy"
 	"github.com/Maxmuthee/edgegate/internal/ratelimit"
@@ -25,7 +26,9 @@ type Options struct {
 	UserRate  config.Rate
 	AnonRate  config.Rate
 	LoginRate config.Rate
-	Log       *slog.Logger
+	// Cache may be nil to turn response caching off.
+	Cache *cache.Store
+	Log   *slog.Logger
 }
 
 type Gateway struct {
@@ -84,6 +87,10 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	if route.Cacheable && r.Method == http.MethodGet && g.Cache != nil {
+		g.serveCacheable(w, r, route)
+		return
+	}
 	g.proxies[route.Name].ServeHTTP(w, r)
 }
 
