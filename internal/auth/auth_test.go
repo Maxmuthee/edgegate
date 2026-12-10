@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Maxmuthee/edgegate/internal/auth/authtest"
 	"github.com/golang-jwt/jwt/v5"
 )
 
@@ -31,7 +32,7 @@ func TestVerifyWithKeysFromJWKS(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	good := Sign(t, key, "k1", jwt.MapClaims{"iss": "orderflow-auth", "sub": "u1", "roles": []string{"ADMIN"},
+	good := authtest.Sign(t, key, "k1", jwt.MapClaims{"iss": "orderflow-auth", "sub": "u1", "roles": []string{"ADMIN"},
 		"exp": time.Now().Add(time.Minute).Unix()})
 	c, err := v.Verify("Bearer " + good)
 	if err != nil || c.Subject != "u1" || !c.IsAdmin() {
@@ -40,10 +41,10 @@ func TestVerifyWithKeysFromJWKS(t *testing.T) {
 
 	other, _ := rsa.GenerateKey(rand.Reader, 2048)
 	bad := map[string]string{
-		"expired":      Sign(t, key, "k1", jwt.MapClaims{"iss": "orderflow-auth", "sub": "u1", "exp": time.Now().Add(-time.Hour).Unix()}),
-		"wrong issuer": Sign(t, key, "k1", jwt.MapClaims{"iss": "evil", "sub": "u1", "exp": time.Now().Add(time.Minute).Unix()}),
-		"no expiry":    Sign(t, key, "k1", jwt.MapClaims{"iss": "orderflow-auth", "sub": "u1"}),
-		"forged":       Sign(t, other, "k1", jwt.MapClaims{"iss": "orderflow-auth", "sub": "u1", "exp": time.Now().Add(time.Minute).Unix()}),
+		"expired":      authtest.Sign(t, key, "k1", jwt.MapClaims{"iss": "orderflow-auth", "sub": "u1", "exp": time.Now().Add(-time.Hour).Unix()}),
+		"wrong issuer": authtest.Sign(t, key, "k1", jwt.MapClaims{"iss": "evil", "sub": "u1", "exp": time.Now().Add(time.Minute).Unix()}),
+		"no expiry":    authtest.Sign(t, key, "k1", jwt.MapClaims{"iss": "orderflow-auth", "sub": "u1"}),
+		"forged":       authtest.Sign(t, other, "k1", jwt.MapClaims{"iss": "orderflow-auth", "sub": "u1", "exp": time.Now().Add(time.Minute).Unix()}),
 		"alg none":     unsigned(t),
 	}
 	for name, tok := range bad {
@@ -54,18 +55,6 @@ func TestVerifyWithKeysFromJWKS(t *testing.T) {
 	if _, err := v.Verify(""); err != ErrNoToken {
 		t.Errorf("missing header: got %v", err)
 	}
-}
-
-// Sign makes an RS256 token for tests.
-func Sign(t *testing.T, key *rsa.PrivateKey, kid string, claims jwt.MapClaims) string {
-	t.Helper()
-	tok := jwt.NewWithClaims(jwt.SigningMethodRS256, claims)
-	tok.Header["kid"] = kid
-	s, err := tok.SignedString(key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return s
 }
 
 func unsigned(t *testing.T) string {
