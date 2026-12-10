@@ -19,3 +19,40 @@ jobs:
       # -race: the gateway shares a singleflight group and counters across goroutines
       - run: go test -race -count=1 ./...
       - run: docker build -t edgegate .
+
+  # deploys the manifests in k8s/ to a real kind cluster and runs the smoke test through it
+  kind:
+    runs-on: ubuntu-latest
+    needs: test
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: Maxmuthee/orderflow
+          path: orderflow
+      - name: Build images
+        run: |
+          docker build -t edgegate:dev .
+          for svc in auth-service order-service payment-service; do
+            docker build --build-arg SERVICE=$svc -t orderflow/$svc:dev orderflow &
+          done
+          wait
+      - uses: helm/kind-action@v1
+        with:
+          cluster_name: edgegate
+          config: k8s/kind.yaml
+      - name: Load images and deploy
+        run: |
+          for img in edgegate:dev orderflow/auth-service:dev orderflow/order-service:dev orderflow/payment-service:dev; do
+            kind load docker-image "$img" --name edgegate
+          done
+          kubectl apply -k k8s
+          kubectl -n orderflow wait --for=condition=available deployment --all --timeout=600s
+          kubectl -n orderflow get pods -o wide
+      - run: ./scripts/smoke.sh
+      - if: failure()
+        run: |
+          kubectl -n orderflow get pods
+          kubectl -n orderflow describe pods | tail -80
+          for d in edgegate auth order payment kafka; do kubectl -n orderflow logs deploy/$d --tail=60 || true; done
