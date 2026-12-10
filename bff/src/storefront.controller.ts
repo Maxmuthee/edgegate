@@ -8,6 +8,7 @@ interface OrderList { items: OrderSummary[] }
 interface Order { id: string; status: string; totalCents: number; currency: string; items: unknown[]; createdAt: string }
 interface Payment { status: string; failureReason: string | null; updatedAt: string }
 interface Notification { orderId: string; channel: string; message: string; createdAt: string }
+interface Receipt { number: string; status: string; total: string }
 
 /**
  * One request per screen. A phone on a slow network pays for round trips, so the BFF
@@ -34,13 +35,14 @@ export class StorefrontController {
     };
   }
 
-  /** Order screen: the order, its payment and the messages sent about it, from two services. */
+  /** Order screen: the order, its payment, its receipt and the messages about it, from three services. */
   @Get('orders/:id')
   async order(@Param('id', new ParseUUIDPipe()) id: string, @Headers('authorization') authorization?: string) {
-    const [order, payment, notifications] = await Promise.all([
+    const [order, payment, notifications, receipt] = await Promise.all([
       this.gateway.get<Order>(`/api/orders/${id}`, authorization),
       this.gateway.get<Payment>(`/api/payments/order/${id}`, authorization),
       this.gateway.get<Notification[]>('/api/notifications', authorization),
+      this.gateway.get<Receipt>(`/api/receipts/${id}`, authorization),
     ]);
     if (!order) throw new NotFoundException('Order not found');
     return {
@@ -52,6 +54,8 @@ export class StorefrontController {
       // a 404 from payments just means it has not been processed yet
       payment: payment ? { status: payment.status, reason: payment.failureReason, at: payment.updatedAt } : null,
       messages: (notifications ?? []).filter((n) => n.orderId === id).map((n) => n.message),
+      // from the .NET service; null until the payment has gone through
+      receipt: receipt ? { number: receipt.number, status: receipt.status, total: receipt.total } : null,
     };
   }
 }
