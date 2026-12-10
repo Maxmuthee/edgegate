@@ -52,6 +52,18 @@ func TestForwardsToTheRightServiceAndHandlesFailures(t *testing.T) {
 	if status != 200 || body != "orders saw /api/products?page=2 from 127.0.0.1" {
 		t.Fatalf("got %d %q", status, body)
 	}
+	// a client cannot claim to be someone else
+	req, _ := http.NewRequest(http.MethodGet, gw.URL+"/api/products", nil)
+	req.Header.Set("X-Forwarded-For", "6.6.6.6")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spoofed, _ := io.ReadAll(res.Body)
+	res.Body.Close()
+	if string(spoofed) != "orders saw /api/products from 127.0.0.1" {
+		t.Fatalf("spoofed X-Forwarded-For leaked upstream: %q", spoofed)
+	}
 	if _, status = get(t, gw.URL+"/api/auth/login", ""); status != http.StatusBadGateway {
 		t.Fatalf("dead upstream: got %d, want 502", status)
 	}

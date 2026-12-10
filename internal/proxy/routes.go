@@ -2,6 +2,7 @@
 package proxy
 
 import (
+	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -61,13 +62,18 @@ func NewTransport() *http.Transport {
 	}
 }
 
-// ReverseProxy forwards to target and adds X-Forwarded-For, so upstream rate limits see
-// the real client IP rather than the gateway's.
+// ReverseProxy forwards to target and sets X-Forwarded-For, so upstream rate limits see
+// the real client IP rather than the gateway's. The gateway is the edge, so whatever
+// X-Forwarded-For the client sent is replaced, not appended to: otherwise a client could
+// put a made-up IP first in the chain and dodge per-IP limits behind the gateway.
 func ReverseProxy(target *url.URL, transport http.RoundTripper, onError func(http.ResponseWriter, *http.Request, error)) *httputil.ReverseProxy {
 	return &httputil.ReverseProxy{
 		Rewrite: func(r *httputil.ProxyRequest) {
 			r.SetURL(target)
 			r.SetXForwarded()
+			if ip, _, err := net.SplitHostPort(r.In.RemoteAddr); err == nil {
+				r.Out.Header.Set("X-Forwarded-For", ip)
+			}
 			r.Out.Host = target.Host
 		},
 		Transport:    transport,
