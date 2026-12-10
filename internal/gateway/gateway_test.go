@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -166,6 +168,46 @@ func TestPublicGetsAreCached(t *testing.T) {
 	getWithHeaders(t, gw.URL+"/api/orders")
 	if mr.Exists("cache:/api/orders") {
 		t.Error("private route was cached")
+	}
+}
+
+func TestConcurrentIdenticalRequestsShareOneUpstreamCall(t *testing.T) {
+	for _, collapse := range []bool{false, true} {
+		var calls atomic.Int32
+		backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			calls.Add(1)
+			time.Sleep(200 * time.Millisecond) // a slow catalog query
+			_, _ = io.WriteString(w, "catalog")
+		}))
+		b, _ := url.Parse(backend.URL)
+		gw := httptest.NewServer(New(Options{Routes: proxy.Table(b, b, b), Verifier: testVerifier(),
+			Collapse: collapse, Log: slog.New(slog.DiscardHandler)}))
+
+		var wg sync.WaitGroup
+		var collapsed atomic.Int32
+		for i := 0; i < 50; i++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				body, h := getWithHeaders(t, gw.URL+"/api/products")
+				if body != "catalog" {
+					t.Errorf("got %q", body)
+				}
+				if h.Get("X-Collapsed") == "true" {
+					collapsed.Add(1)
+				}
+			}()
+		}
+		wg.Wait()
+		gw.Close()
+		backend.Close()
+
+		if !collapse && calls.Load() != 50 {
+			t.Errorf("without collapsing: %d upstream calls, want 50", calls.Load())
+		}
+		if collapse && (calls.Load() > 2 || collapsed.Load() < 48) {
+			t.Errorf("with collapsing: %d upstream calls, %d collapsed responses", calls.Load(), collapsed.Load())
+		}
 	}
 }
 

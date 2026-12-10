@@ -16,6 +16,7 @@ import (
 	"github.com/Maxmuthee/edgegate/internal/config"
 	"github.com/Maxmuthee/edgegate/internal/proxy"
 	"github.com/Maxmuthee/edgegate/internal/ratelimit"
+	"golang.org/x/sync/singleflight"
 )
 
 type Options struct {
@@ -28,12 +29,15 @@ type Options struct {
 	LoginRate config.Rate
 	// Cache may be nil to turn response caching off.
 	Cache *cache.Store
-	Log   *slog.Logger
+	// Collapse shares one upstream call between identical concurrent GETs on cacheable routes.
+	Collapse bool
+	Log      *slog.Logger
 }
 
 type Gateway struct {
 	Options
 	proxies map[string]*httputil.ReverseProxy
+	flight  singleflight.Group
 }
 
 func New(opts Options) *Gateway {
@@ -87,7 +91,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if route.Cacheable && r.Method == http.MethodGet && g.Cache != nil {
+	if route.Cacheable && r.Method == http.MethodGet && (g.Cache != nil || g.Collapse) {
 		g.serveCacheable(w, r, route)
 		return
 	}

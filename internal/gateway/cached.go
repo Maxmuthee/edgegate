@@ -12,15 +12,27 @@ import (
 )
 
 // serveCacheable answers public GETs from Redis when it can, and stores what it fetches.
+// On a miss, identical requests that arrive together share one upstream call: when a
+// popular entry expires, the backend sees one request instead of a stampede.
 func (g *Gateway) serveCacheable(w http.ResponseWriter, r *http.Request, route *proxy.Route) {
 	key := r.URL.RequestURI()
-	if r.Header.Get("Cache-Control") != "no-cache" {
+	if g.Cache != nil && r.Header.Get("Cache-Control") != "no-cache" {
 		if e := g.Cache.Get(r.Context(), key); e != nil {
 			writeEntry(w, e, "HIT")
 			return
 		}
 	}
-	writeEntry(w, g.fetch(r, route, key), "MISS")
+	if !g.Collapse {
+		writeEntry(w, g.fetch(r, route, key), "MISS")
+		return
+	}
+	v, _, shared := g.flight.Do(key, func() (any, error) {
+		return g.fetch(r, route, key), nil
+	})
+	if shared {
+		w.Header().Set("X-Collapsed", "true")
+	}
+	writeEntry(w, v.(*cache.Entry), "MISS")
 }
 
 // fetch calls the upstream into a buffer and caches a 200. It runs detached from the

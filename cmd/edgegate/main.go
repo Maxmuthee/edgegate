@@ -52,6 +52,7 @@ func main() {
 		AnonRate:  cfg.AnonRate,
 		LoginRate: cfg.LoginRate,
 		Cache:     store,
+		Collapse:  cfg.Collapse,
 		Log:       log,
 	})
 	srv := &http.Server{
