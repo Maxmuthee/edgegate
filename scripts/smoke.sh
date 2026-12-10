@@ -34,6 +34,13 @@ for _ in $(seq 1 60); do
 done
 [ "$status" = PAID ] && ok "order placed and paid via Kafka" || fail "order stuck in $status"
 
+for _ in $(seq 1 60); do
+  receipt=$(curl -s "$GW/api/receipts/$ORDER" -H "Authorization: Bearer $TOKEN" | jq -r '.number // empty')
+  [ -n "$receipt" ] && break
+  sleep 0.5
+done
+[ -n "$receipt" ] && ok "receipt $receipt issued by the .NET service" || fail "no receipt for order $ORDER"
+
 # 150 requests, 50 at a time: far faster than the 20/s refill, so the 60-token bucket runs dry
 codes=$(seq 1 150 | xargs -P 50 -I{} curl -s -o /dev/null -w '%{http_code}\n' "$GW/api/orders?limit=1" \
   -H "Authorization: Bearer $TOKEN" | sort | uniq -c | awk '{printf "%s x %s  ", $1, $2}')
