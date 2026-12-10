@@ -56,6 +56,7 @@ jobs:
           for svc in auth-service order-service payment-service; do
             docker build --build-arg SERVICE=$svc -t orderflow/$svc:dev orderflow &
           done
+          docker build -t orderflow/receipt-service:dev orderflow/receipt-service &
           wait
       - uses: helm/kind-action@v1
         with:
@@ -63,7 +64,7 @@ jobs:
           config: k8s/kind.yaml
       - name: Deploy
         run: |
-          for img in edgegate:dev orderflow/auth-service:dev orderflow/order-service:dev orderflow/payment-service:dev; do
+          for img in edgegate:dev orderflow/auth-service:dev orderflow/order-service:dev orderflow/payment-service:dev orderflow/receipt-service:dev; do
             kind load docker-image "$img" --name edgegate
           done
           kubectl apply -k k8s
