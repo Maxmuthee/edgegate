@@ -15,7 +15,10 @@ shot 07-bff --cols 112 --rows 46 --setup $S/amina-order.sh
 
 # Dashboard under mixed traffic. k6 sends from one IP, so lift the anonymous and login
 # limits for this part; the per-user limit stays real, so the 429s shown are genuine.
-ANON_BURST=100000 ANON_PER_SECOND=100000 LOGIN_BURST=50 docker compose up -d --wait edgegate
+ANON_BURST=100000 ANON_PER_SECOND=100000 LOGIN_BURST=50 LOGIN_PER_SECOND=50 \
+  docker compose up -d --wait edgegate
+# earlier shots drained this IP's buckets; start the demo traffic from full ones
+docker compose exec -T redis sh -c "redis-cli --scan --pattern 'rl:*' | xargs -r redis-cli del" >/dev/null
 docker compose restart prometheus
 k6 run --quiet -e DURATION=3m loadtest/traffic.js > /tmp/traffic.log 2>&1 &
 K6=$!
