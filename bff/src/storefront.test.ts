@@ -37,6 +37,9 @@ const fakeGateway = http.createServer((req, res) => {
   if (req.url === `/api/payments/order/${ORDER}`) {
     return json(200, { status: 'SUCCEEDED', failureReason: null, updatedAt: 'y' });
   }
+  if (req.url === `/api/receipts/${ORDER}`) {
+    return json(200, { number: 'R-001001', status: 'PAID', total: 'KES 5,097.00', lines: [] });
+  }
   if (req.url === '/api/notifications') {
     return json(200, [
       { orderId: ORDER, channel: 'EMAIL', message: 'Payment of KES 5,097.00 received', createdAt: 'z' },
@@ -80,16 +83,18 @@ describe('GET /bff/storefront', () => {
 });
 
 describe('GET /bff/orders/:id', () => {
-  it('merges the order, its payment and only its own messages', async () => {
+  it('merges the order, its payment, its receipt and only its own messages', async () => {
     const res = await request(app.getHttpServer()).get(`/bff/orders/${ORDER}`).set('authorization', 'Bearer amina').expect(200);
     assert.equal(res.body.total, 'KES 5,097.00');
     assert.deepEqual(res.body.payment, { status: 'SUCCEEDED', reason: null, at: 'y' });
     assert.deepEqual(res.body.messages, ['Payment of KES 5,097.00 received']);
+    assert.deepEqual(res.body.receipt, { number: 'R-001001', status: 'PAID', total: 'KES 5,097.00' });
   });
 
   it('shows payment as pending while payments has nothing yet', async () => {
     const res = await request(app.getHttpServer()).get(`/bff/orders/${UNPAID}`).set('authorization', 'Bearer amina').expect(200);
     assert.equal(res.body.payment, null);
+    assert.equal(res.body.receipt, null);
   });
 
   it('passes 401 through and rejects bad ids before calling anything', async () => {
