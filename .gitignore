@@ -1,0 +1,4 @@
+/edgegate
+/bin/
+*.out
+.env
