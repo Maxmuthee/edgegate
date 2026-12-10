@@ -24,6 +24,7 @@ spec:
         prometheus.io/scrape: "true"
         prometheus.io/port: "9091"
     spec:
+      enableServiceLinks: false
       containers:
         - name: edgegate
           image: edgegate:dev

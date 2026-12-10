@@ -24,6 +24,9 @@ spec:
     metadata:
       labels: { app: auth }
     spec:
+      # stop Kubernetes injecting REDIS_PORT=tcp://... for the redis Service, which would
+      # override the plain port number these services read from REDIS_PORT
+      enableServiceLinks: false
       containers:
         - name: auth
           image: orderflow/auth-service:dev
@@ -65,6 +68,9 @@ spec:
     metadata:
       labels: { app: order }
     spec:
+      # stop Kubernetes injecting REDIS_PORT=tcp://... for the redis Service, which would
+      # override the plain port number these services read from REDIS_PORT
+      enableServiceLinks: false
       containers:
         - name: order
           image: orderflow/order-service:dev
@@ -103,6 +109,9 @@ spec:
     metadata:
       labels: { app: payment }
     spec:
+      # stop Kubernetes injecting REDIS_PORT=tcp://... for the redis Service, which would
+      # override the plain port number these services read from REDIS_PORT
+      enableServiceLinks: false
       containers:
         - name: payment
           image: orderflow/payment-service:dev
