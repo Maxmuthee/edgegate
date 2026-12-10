@@ -24,7 +24,7 @@ type Route struct {
 }
 
 // Table returns the routes for orderflow, longest prefixes first so the most specific one wins.
-func Table(auth, orders, payments *url.URL) []Route {
+func Table(auth, orders, payments, receipts *url.URL) []Route {
 	return []Route{
 		{Name: "auth", Prefix: "/api/auth/", Upstream: auth, Public: true, Login: true},
 		{Name: "jwks", Prefix: "/.well-known/", Upstream: auth, Public: true},
@@ -36,6 +36,7 @@ func Table(auth, orders, payments *url.URL) []Route {
 		{Name: "orders", Prefix: "/api/orders", Upstream: orders},
 		{Name: "payments", Prefix: "/api/payments/", Upstream: payments},
 		{Name: "notifications", Prefix: "/api/notifications", Upstream: payments},
+		{Name: "receipts", Prefix: "/api/receipts", Upstream: receipts},
 	}
 }
 

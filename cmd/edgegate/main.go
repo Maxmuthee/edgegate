@@ -48,7 +48,7 @@ func main() {
 	}
 	m := metrics.New()
 	gw := gateway.New(gateway.Options{
-		Routes:    proxy.Table(cfg.AuthURL, cfg.OrderURL, cfg.PaymentURL),
+		Routes:    proxy.Table(cfg.AuthURL, cfg.OrderURL, cfg.PaymentURL, cfg.ReceiptURL),
 		Verifier:  verifier,
 		Limiter:   ratelimit.New(rdb, log),
 		UserRate:  cfg.UserRate,

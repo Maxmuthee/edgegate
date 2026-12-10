@@ -16,6 +16,7 @@ type Config struct {
 	AuthURL    *url.URL
 	OrderURL   *url.URL
 	PaymentURL *url.URL
+	ReceiptURL *url.URL
 
 	RedisAddr string
 
@@ -50,6 +51,9 @@ func Load() (Config, error) {
 		return c, err
 	}
 	if c.PaymentURL, err = parseURL("PAYMENT_URL", "http://localhost:8083"); err != nil {
+		return c, err
+	}
+	if c.ReceiptURL, err = parseURL("RECEIPT_URL", "http://localhost:8084"); err != nil {
 		return c, err
 	}
 	c.RedisAddr = env("REDIS_ADDR", "localhost:6379")

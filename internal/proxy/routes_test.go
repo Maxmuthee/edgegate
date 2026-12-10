@@ -9,7 +9,8 @@ func TestMatchPicksTheMostSpecificRoute(t *testing.T) {
 	a, _ := url.Parse("http://auth")
 	o, _ := url.Parse("http://orders")
 	p, _ := url.Parse("http://payments")
-	routes := Table(a, o, p)
+	r, _ := url.Parse("http://receipts")
+	routes := Table(a, o, p, r)
 
 	cases := map[string]string{
 		"/api/auth/login":         "auth",

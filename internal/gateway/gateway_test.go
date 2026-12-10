@@ -45,7 +45,7 @@ func TestForwardsToTheRightServiceAndHandlesFailures(t *testing.T) {
 	defer orders.Close()
 	down, _ := url.Parse("http://127.0.0.1:1") // nothing listens here
 	o, _ := url.Parse(orders.URL)
-	gw := httptest.NewServer(New(Options{Routes: proxy.Table(down, o, down), Verifier: testVerifier(), Log: slog.New(slog.DiscardHandler)}))
+	gw := httptest.NewServer(New(Options{Routes: proxy.Table(down, o, down, down), Verifier: testVerifier(), Log: slog.New(slog.DiscardHandler)}))
 	defer gw.Close()
 
 	body, status := get(t, gw.URL+"/api/products?page=2", "")
@@ -77,7 +77,7 @@ func TestTokensAreCheckedAtTheEdge(t *testing.T) {
 	orders := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hits++ }))
 	defer orders.Close()
 	o, _ := url.Parse(orders.URL)
-	gw := httptest.NewServer(New(Options{Routes: proxy.Table(o, o, o), Verifier: testVerifier(), Log: slog.New(slog.DiscardHandler)}))
+	gw := httptest.NewServer(New(Options{Routes: proxy.Table(o, o, o, o), Verifier: testVerifier(), Log: slog.New(slog.DiscardHandler)}))
 	defer gw.Close()
 
 	cases := []struct {
@@ -107,7 +107,7 @@ func TestRateLimitsPickTheRightBucket(t *testing.T) {
 	b, _ := url.Parse(backend.URL)
 	mr := miniredis.RunT(t)
 	gw := httptest.NewServer(New(Options{
-		Routes: proxy.Table(b, b, b), Verifier: testVerifier(), Log: slog.New(slog.DiscardHandler),
+		Routes: proxy.Table(b, b, b, b), Verifier: testVerifier(), Log: slog.New(slog.DiscardHandler),
 		Limiter:   ratelimit.New(redis.NewClient(&redis.Options{Addr: mr.Addr()}), slog.New(slog.DiscardHandler)),
 		UserRate:  config.Rate{Burst: 3, PerSecond: 0.001},
 		AnonRate:  config.Rate{Burst: 2, PerSecond: 0.001},
@@ -159,7 +159,7 @@ func TestPublicGetsAreCached(t *testing.T) {
 	mr := miniredis.RunT(t)
 	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
 	gwMetrics := metrics.New()
-	gw := httptest.NewServer(New(Options{Routes: proxy.Table(b, b, b), Verifier: testVerifier(),
+	gw := httptest.NewServer(New(Options{Routes: proxy.Table(b, b, b, b), Verifier: testVerifier(),
 		Cache: cache.NewStore(rdb, 10*time.Second), Metrics: gwMetrics, Log: slog.New(slog.DiscardHandler)}))
 	defer gw.Close()
 
@@ -198,7 +198,7 @@ func TestConcurrentIdenticalRequestsShareOneUpstreamCall(t *testing.T) {
 			_, _ = io.WriteString(w, "catalog")
 		}))
 		b, _ := url.Parse(backend.URL)
-		gw := httptest.NewServer(New(Options{Routes: proxy.Table(b, b, b), Verifier: testVerifier(),
+		gw := httptest.NewServer(New(Options{Routes: proxy.Table(b, b, b, b), Verifier: testVerifier(),
 			Collapse: collapse, Log: slog.New(slog.DiscardHandler)}))
 
 		var wg sync.WaitGroup
