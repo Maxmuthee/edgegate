@@ -14,7 +14,7 @@ export const options = {
       timeUnit: '1s',
       duration: __ENV.DURATION || '30s',
       preAllocatedVUs: 100,
-      maxVUs: 400,
+      maxVUs: 1000,
     },
   },
   summaryTrendStats: ['avg', 'p(50)', 'p(95)', 'p(99)', 'max'],
