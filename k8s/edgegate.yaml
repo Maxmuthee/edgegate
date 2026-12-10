@@ -1,0 +1,81 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: edgegate
+data:
+  AUTH_URL: http://auth:8081
+  ORDER_URL: http://order:8082
+  PAYMENT_URL: http://payment:8083
+  REDIS_ADDR: redis:6379
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: edgegate
+spec:
+  # two replicas share one Redis, so the rate limit holds across both
+  replicas: 2
+  selector:
+    matchLabels: { app: edgegate }
+  template:
+    metadata:
+      labels: { app: edgegate }
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9091"
+    spec:
+      containers:
+        - name: edgegate
+          image: edgegate:dev
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef: { name: edgegate }
+          ports:
+            - { name: http, containerPort: 8080 }
+            - { name: metrics, containerPort: 9091 }
+          readinessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 100m, memory: 32Mi }
+            limits: { memory: 128Mi }
+          securityContext:
+            runAsNonRoot: true
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: edgegate
+spec:
+  type: NodePort
+  selector: { app: edgegate }
+  ports:
+    - { name: http, port: 8080, targetPort: http, nodePort: 30080 }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: edgegate
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: { app: edgegate }
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: edgegate
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: edgegate }
+  minReplicas: 2
+  maxReplicas: 6
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: { type: Utilization, averageUtilization: 70 }
