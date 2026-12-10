@@ -1,0 +1,8 @@
+curl -s localhost:8080/api/orders | jq
+
+TOKEN=$(curl -s localhost:8080/api/auth/login -H 'Content-Type: application/json' \
+  -d '{"email":"amina.wanjiru@example.co.ke","password":"Nyama-choma-2026"}' | jq -r .accessToken)
+
+curl -s -o /dev/null -w '%{http_code}  her orders\n' localhost:8080/api/orders -H "Authorization: Bearer $TOKEN"
+
+curl -s localhost:8080/api/admin/orders -H "Authorization: Bearer $TOKEN" | jq -c

@@ -1,0 +1,3 @@
+docker compose ps --format "table {{.Service}}\t{{.Image}}\t{{.Status}}"
+
+./scripts/smoke.sh

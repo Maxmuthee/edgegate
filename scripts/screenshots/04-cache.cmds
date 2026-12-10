@@ -1,0 +1,8 @@
+curl -s -o /dev/null -D - 'localhost:8080/api/products?page=0&size=3' | grep -iE '^HTTP|^x-cache'
+
+curl -s -o /dev/null -D - 'localhost:8080/api/products?page=0&size=3' | grep -iE '^HTTP|^x-cache'
+
+docker compose exec -T redis redis-cli --raw GET 'cache:/api/products?page=0&size=3' \
+  | jq '{status, contentType, storedAt, products: (.body | fromjson | .content | map(.name))}'
+
+docker compose exec -T redis redis-cli TTL 'cache:/api/products?page=0&size=3'

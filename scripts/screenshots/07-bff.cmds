@@ -1,0 +1,3 @@
+curl -s localhost:4000/bff/storefront -H "Authorization: Bearer $TOKEN" | jq -c '.products[:3][], .recentOrders'
+
+curl -s localhost:4000/bff/orders/$ORDER -H "Authorization: Bearer $TOKEN" | jq

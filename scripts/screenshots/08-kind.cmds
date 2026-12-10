@@ -1,0 +1,7 @@
+kubectl -n orderflow get deployments
+
+kubectl -n orderflow get pods -l app=edgegate -o wide
+
+kubectl -n orderflow get hpa,pdb
+
+GATEWAY_URL=http://localhost:8080 ./scripts/smoke.sh
