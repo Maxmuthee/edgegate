@@ -1,0 +1,5 @@
+.git/
+*.md
+docs/
+k8s/
+loadtest/
