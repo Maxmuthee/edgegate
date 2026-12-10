@@ -138,3 +138,45 @@ metadata:
 spec:
   selector: { app: payment }
   ports: [{ port: 8083 }]
+---
+# receipt-service is .NET: it takes its settings in ASP.NET's Section__Key form
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: receipt
+spec:
+  selector:
+    matchLabels: { app: receipt }
+  template:
+    metadata:
+      labels: { app: receipt }
+    spec:
+      enableServiceLinks: false
+      containers:
+        - name: receipt
+          image: orderflow/receipt-service:dev
+          imagePullPolicy: IfNotPresent
+          env:
+            - { name: ConnectionStrings__Receipts, value: "Host=postgres;Database=receipts;Username=orderflow;Password=orderflow" }
+            - { name: Kafka__BootstrapServers, value: "kafka:9092" }
+            - { name: Auth__JwksUri, value: "http://auth:8081/.well-known/jwks.json" }
+          ports: [{ containerPort: 8084 }]
+          readinessProbe:
+            httpGet: { path: /health, port: 8084 }
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /health, port: 8084 }
+            initialDelaySeconds: 30
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { memory: 256Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: receipt
+spec:
+  selector: { app: receipt }
+  ports: [{ port: 8084 }]

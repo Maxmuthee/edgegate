@@ -6,6 +6,7 @@ data:
   AUTH_URL: http://auth:8081
   ORDER_URL: http://order:8082
   PAYMENT_URL: http://payment:8083
+  RECEIPT_URL: http://receipt:8084
   REDIS_ADDR: redis:6379
 ---
 apiVersion: apps/v1

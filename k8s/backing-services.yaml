@@ -9,6 +9,7 @@ data:
     create database auth;
     create database orders;
     create database payments;
+    create database receipts;
 ---
 apiVersion: apps/v1
 kind: Deployment
